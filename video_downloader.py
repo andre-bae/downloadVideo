@@ -34,7 +34,7 @@ pyinstaller --onefile --windowed --name="VideoDownloader" video_downloader.py
 bash
 pyinstaller --onefile --windowed `
     --name="VideoDownloader" `
-    --add-data "C:\Python39\Lib\site-packages\yt_dlp;yt_dlp" `
+    --add-data "C:\Python\Lib\site-packages\yt_dlp;yt_dlp" `
     --hidden-import="yt_dlp" `
     --hidden-import="pytube" `
     --hidden-import="tkinter" `
