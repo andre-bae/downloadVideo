@@ -51,7 +51,7 @@ import os
 import sys
 import threading
 from pathlib import Path
-from typing import Optional, Union, Any, Dict, List, Tuple
+from typing import Any, Optional
 
 # Пытаемся импортировать tkinter для GUI-диалогов
 try:
@@ -78,36 +78,44 @@ class ConsoleOutputHandler:
     def __init__(self) -> None:
         self.is_gui_mode = False
 
-    def print(self, *args: Any, **kwargs: Any) -> None:
+    @staticmethod
+    def print(*args: Any, **kwargs: Any) -> None:
         """Вывод в консоль."""
         print(*args, **kwargs)
 
-    def input_url(self) -> str:
+    @staticmethod
+    def input_url() -> str:
         """Запрос URL в консоли."""
         return input("📎 Введите URL видео: ").strip()
 
-    def input_folder(self) -> str:
+    @staticmethod
+    def input_folder() -> str:
         """Запрос папки в консоли."""
         folder = input("📁 Введите папку для сохранения (Enter для текущей): ").strip()
         return folder if folder else "."
 
-    def show_error(self, title: str, message: str) -> None:
+    @staticmethod
+    def show_error(title: str, message: str) -> None:
         """Показ ошибки в консоли."""
         print(f"❌ {title}: {message}")
 
-    def show_info(self, title: str, message: str) -> None:
+    @staticmethod
+    def show_info(title: str, message: str) -> None:
         """Показ информации в консоли."""
         print(f"ℹ️ {title}: {message}")
 
-    def show_warning(self, title: str, message: str) -> None:
+    @staticmethod
+    def show_warning(title: str, message: str) -> None:
         """Показ предупреждения в консоли."""
         print(f"⚠️ {title}: {message}")
 
-    def show_success(self, title: str, message: str) -> None:
+    @staticmethod
+    def show_success(title: str, message: str) -> None:
         """Показ успешного завершения в консоли."""
         print(f"✅ {title}: {message}")
 
-    def destroy(self) -> None:
+    @staticmethod
+    def destroy() -> None:
         """Очистка ресурсов."""
         pass
 
@@ -214,7 +222,7 @@ class VideoDownloaderGUI:
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
         main_frame.columnconfigure(0, weight=1)
-        main_frame.rowconfigure(5, weight=1)  # Лог занимает все свободное место
+        main_frame.rowconfigure(5, weight=1)
 
         # Заголовок
         title_label = ttk.Label(
@@ -225,9 +233,13 @@ class VideoDownloaderGUI:
         title_label.grid(row=0, column=0, pady=(0, 10))
 
         # Информационная строка
+        info_text = (
+            "Поддерживает: YouTube, Vimeo, TikTok, Twitter, "
+            "Facebook и 1000+ сайтов"
+        )
         info_label = ttk.Label(
             main_frame,
-            text="Поддерживает: YouTube, Vimeo, TikTok, Twitter, Facebook и 1000+ сайтов",
+            text=info_text,
             font=('Arial', 9)
         )
         info_label.grid(row=1, column=0, pady=(0, 15))
@@ -244,7 +256,6 @@ class VideoDownloaderGUI:
         )
         self.url_entry.grid(row=0, column=0, sticky=(tk.W, tk.E))
 
-        # Кнопка вставки из буфера обмена
         paste_btn = ttk.Button(
             url_frame,
             text="📋 Вставить",
@@ -303,11 +314,11 @@ class VideoDownloaderGUI:
 
         # --- Лог событий ---
         log_frame = ttk.LabelFrame(main_frame, text="Лог загрузки", padding="10")
-        log_frame.grid(row=5, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(0, 10))
+        log_frame.grid(row=5, column=0, sticky=(tk.W, tk.E, tk.N, tk.S),
+                       pady=(0, 10))
         log_frame.columnconfigure(0, weight=1)
         log_frame.rowconfigure(0, weight=1)
 
-        # Создаем текстовое поле с прокруткой
         self.log_text = scrolledtext.ScrolledText(
             log_frame,
             height=12,
@@ -347,10 +358,10 @@ class VideoDownloaderGUI:
                 url_text = clipboard_text.strip()
                 self.url.set(url_text)
                 self._add_log_message(
-                    f"📋 URL вставлен из буфера обмена: {url_text[:50]}..."
+                    f"📋 URL вставлен: {url_text[:50]}..."
                 )
         except Exception:
-            self._add_log_message("❌ Не удалось получить данные из буфера обмена")
+            self._add_log_message("❌ Не удалось получить данные из буфера")
 
     def _browse_folder(self) -> None:
         """Открывает диалог выбора папки."""
@@ -365,7 +376,7 @@ class VideoDownloaderGUI:
     def _add_log_message(self, message: str) -> None:
         """Добавляет сообщение в лог."""
         self.log_text.insert(tk.END, f"{message}\n")
-        self.log_text.see(tk.END)  # Автопрокрутка вниз
+        self.log_text.see(tk.END)
         self.root.update_idletasks()
 
     def _update_progress(self, value: float, status_text: str) -> None:
@@ -382,7 +393,7 @@ class VideoDownloaderGUI:
     def _start_download(self) -> None:
         """Запускает процесс загрузки в отдельном потоке."""
         if self.is_downloading:
-            self._add_log_message("⚠️ Загрузка уже выполняется, подождите...")
+            self._add_log_message("⚠️ Загрузка уже выполняется...")
             return
 
         url = self.url.get().strip()
@@ -393,14 +404,12 @@ class VideoDownloaderGUI:
 
         output_path = self.output_path.get()
 
-        # Отключаем кнопку загрузки
         self.is_downloading = True
         self.download_btn.config(state='disabled', text='⏳ Загрузка...')
         self._update_progress(0, "Начинаем загрузку...")
-        self._add_log_message(f"🚀 Начинаем загрузку: {url}")
-        self._add_log_message(f"📁 Папка назначения: {output_path}")
+        self._add_log_message(f"🚀 Загрузка: {url}")
+        self._add_log_message(f"📁 Папка: {output_path}")
 
-        # Запускаем загрузку в отдельном потоке
         self.download_thread = threading.Thread(
             target=self._download_worker,
             args=(url, output_path),
@@ -411,15 +420,9 @@ class VideoDownloaderGUI:
     def _download_worker(self, url: str, output_path: str) -> None:
         """Выполняет загрузку в отдельном потоке."""
         try:
-            # Создаем объект для вывода
             io = GUIOutputHandler(self)
-
-            # Выполняем загрузку
             success = download_video(url, output_path, io)
-
-            # Обновляем интерфейс в главном потоке
             self.root.after(0, self._on_download_complete, success)
-
         except Exception as e:
             self.root.after(0, self._on_download_error, str(e))
 
@@ -433,7 +436,7 @@ class VideoDownloaderGUI:
             self._add_log_message("✅ Загрузка успешно завершена!")
             messagebox.showinfo(
                 "Успех",
-                f"Видео успешно загружено в папку:\n{self.output_path.get()}"
+                f"Видео загружено в:\n{self.output_path.get()}"
             )
         else:
             self._update_progress(0, "Ошибка загрузки")
@@ -453,8 +456,8 @@ class VideoDownloaderGUI:
         self.is_downloading = False
         self.download_btn.config(state='normal', text='⬇️ Скачать видео')
         self._update_progress(0, "Критическая ошибка")
-        self._add_log_message(f"❌ Критическая ошибка: {error_msg}")
-        messagebox.showerror("Критическая ошибка", f"Произошла ошибка:\n{error_msg}")
+        self._add_log_message(f"❌ Ошибка: {error_msg}")
+        messagebox.showerror("Ошибка", f"Произошла ошибка:\n{error_msg}")
 
     def run(self) -> None:
         """Запускает GUI приложение."""
@@ -465,20 +468,12 @@ class GUIOutputHandler:
     """Обработчик вывода для GUI режима."""
 
     def __init__(self, gui: VideoDownloaderGUI) -> None:
-        self.gui = gui
-        self.current_method = ""
+        self._gui = gui
 
     def print(self, *args: Any, **kwargs: Any) -> None:
         """Вывод в лог."""
-        # Преобразуем все аргументы в строки и объединяем
-        message_parts = []
-        for arg in args:
-            if isinstance(arg, (list, tuple, dict)):
-                message_parts.append(str(arg))
-            else:
-                message_parts.append(str(arg))
-        message = ' '.join(message_parts)
-        self.gui._add_log_message(message)
+        message = ' '.join(str(arg) for arg in args)
+        self._gui._add_log_message(message)
 
     @staticmethod
     def input_url() -> str:
@@ -492,21 +487,22 @@ class GUIOutputHandler:
 
     def show_error(self, title: str, message: str) -> None:
         """Показ ошибки."""
-        self.gui._add_log_message(f"❌ {title}: {message}")
+        self._gui._add_log_message(f"❌ {title}: {message}")
 
     def show_info(self, title: str, message: str) -> None:
         """Показ информации."""
-        self.gui._add_log_message(f"ℹ️ {title}: {message}")
+        self._gui._add_log_message(f"ℹ️ {title}: {message}")
 
     def show_warning(self, title: str, message: str) -> None:
         """Показ предупреждения."""
-        self.gui._add_log_message(f"⚠️ {title}: {message}")
+        self._gui._add_log_message(f"⚠️ {title}: {message}")
 
     def show_success(self, title: str, message: str) -> None:
         """Показ успешного завершения."""
-        self.gui._add_log_message(f"✅ {title}: {message}")
+        self._gui._add_log_message(f"✅ {title}: {message}")
 
-    def destroy(self) -> None:
+    @staticmethod
+    def destroy() -> None:
         """Очистка ресурсов."""
         pass
 
@@ -539,16 +535,16 @@ def download_with_pytube(url: str, output_path: str, io: Any) -> bool:
         stream = yt.streams.get_highest_resolution()
 
         if stream is None:
-            io.print("⚠️ Не найден подходящий поток с видео+аудио")
+            io.print("⚠️ Не найден подходящий поток")
             return False
 
         io.print(f"⬇️ Скачивание: {stream.resolution}...")
         file_path = stream.download(output_path=output_path)
-        io.print(f"✅ Успешно сохранено: {file_path}")
+        io.print(f"✅ Сохранено: {file_path}")
         return True
 
     except ImportError:
-        io.print("⚠️ Библиотека pytube не установлена. Пропускаем...")
+        io.print("⚠️ Библиотека pytube не установлена")
         return False
     except Exception as e:
         io.print(f"❌ Ошибка pytube: {str(e)[:100]}")
@@ -586,7 +582,7 @@ def download_with_ytdlp(url: str, output_path: str, io: Any) -> bool:
             info = ydl.extract_info(url, download=False)
 
             if info is None:
-                io.print("❌ Не удалось получить информацию о видео")
+                io.print("❌ Не удалось получить информацию")
                 return False
 
             title = info.get('title', 'Unknown')
@@ -603,16 +599,16 @@ def download_with_ytdlp(url: str, output_path: str, io: Any) -> bool:
             return True
 
     except ImportError:
-        io.print("⚠️ Библиотека yt-dlp не установлена. Пропускаем...")
+        io.print("⚠️ Библиотека yt-dlp не установлена")
         return False
     except Exception as e:
         io.print(f"❌ Ошибка yt-dlp: {str(e)[:100]}")
         return False
 
 
-def download_with_ytdlp_fallback_instances(url: str, output_path: str, io: Any) -> bool:
+def download_with_ytdlp_fallback(url: str, output_path: str, io: Any) -> bool:
     """
-    Расширенная попытка загрузки через yt-dlp с использованием Invidious-зеркал.
+    Расширенная попытка загрузки через yt-dlp с обходом блокировок.
 
     Args:
         url: URL видео
@@ -625,7 +621,7 @@ def download_with_ytdlp_fallback_instances(url: str, output_path: str, io: Any) 
     try:
         import yt_dlp
 
-        io.print("🔄 Попытка загрузки через yt-dlp с Invidious fallback...")
+        io.print("🔄 Попытка загрузки с обходом блокировок...")
 
         ydl_opts = {
             'outtmpl': os.path.join(output_path, '%(title)s.%(ext)s'),
@@ -638,10 +634,6 @@ def download_with_ytdlp_fallback_instances(url: str, output_path: str, io: Any) 
                 'youtube': {
                     'player_client': ['android', 'web'],
                     'skip': ['hls', 'dash'],
-                },
-                'invidious': {
-                    'max_retries': ['3'],
-                    'retry_interval': ['5'],
                 }
             },
             'headers': {
@@ -657,7 +649,7 @@ def download_with_ytdlp_fallback_instances(url: str, output_path: str, io: Any) 
             info = ydl.extract_info(url, download=False)
 
             if info is None:
-                io.print("❌ Не удалось получить информацию о видео")
+                io.print("❌ Не удалось получить информацию")
                 return False
 
             title = info.get('title', 'Unknown')
@@ -668,8 +660,11 @@ def download_with_ytdlp_fallback_instances(url: str, output_path: str, io: Any) 
             io.print("✅ Загрузка завершена!")
             return True
 
+    except ImportError:
+        io.print("⚠️ Библиотека yt-dlp не установлена")
+        return False
     except Exception as e:
-        io.print(f"❌ Ошибка расширенного yt-dlp: {str(e)[:100]}")
+        io.print(f"❌ Ошибка: {str(e)[:100]}")
         return False
 
 
@@ -685,7 +680,6 @@ def download_video(url: str, output_path: str, io: Any) -> bool:
     Returns:
         True при успешной загрузке, False при ошибке
     """
-    # Создаём папку назначения, если её нет
     Path(output_path).mkdir(parents=True, exist_ok=True)
 
     io.print("\n" + "=" * 60)
@@ -693,34 +687,29 @@ def download_video(url: str, output_path: str, io: Any) -> bool:
     io.print(f"📁 Папка назначения: {output_path}")
     io.print("=" * 60)
 
-    # Проверяем, является ли URL YouTube
     is_youtube = "youtube.com" in url.lower() or "youtu.be" in url.lower()
 
-    # Список методов загрузки в порядке приоритета
     if is_youtube:
         methods = [
             ("pytube", download_with_pytube),
             ("yt-dlp", download_with_ytdlp),
-            ("yt-dlp с Invidious fallback", download_with_ytdlp_fallback_instances),
+            ("yt-dlp (обход блокировок)", download_with_ytdlp_fallback),
         ]
     else:
         methods = [
             ("yt-dlp", download_with_ytdlp),
-            ("yt-dlp с расширенными настройками",
-             download_with_ytdlp_fallback_instances),
+            ("yt-dlp (обход блокировок)", download_with_ytdlp_fallback),
         ]
 
-    # Последовательно пробуем каждый метод
     for method_name, method_func in methods:
         io.print(f"\n--- Метод {method_name} ---")
 
         if method_func(url, output_path, io):
-            io.print(f"\n🎉 УСПЕХ! Видео успешно загружено с помощью {method_name}")
+            io.print(f"\n🎉 УСПЕХ! Загружено с помощью {method_name}")
             return True
 
         io.print(f"⚠️ Метод {method_name} не сработал, пробуем следующий...")
 
-    # Если все методы не сработали
     io.print("\n" + "=" * 60)
     io.print("❌ ВСЕ МЕТОДЫ ЗАГРУЗКИ НЕ УДАЛИСЬ")
     io.print("=" * 60)
@@ -734,11 +723,9 @@ def download_video(url: str, output_path: str, io: Any) -> bool:
 
 def main() -> None:
     """Запуск приложения."""
-    # Если передан аргумент командной строки, используем консольный режим
     if len(sys.argv) > 1:
         console_main()
     else:
-        # GUI режим
         if not TKINTER_AVAILABLE:
             print("❌ Ошибка: tkinter не установлен. "
                   "Установите python-tk или используйте консольный режим.")
