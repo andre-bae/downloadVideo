@@ -47,7 +47,6 @@ video_downloader.exe "https://youtu.be/example" "./downloads"
 video_downloader.exe
 Во втором случае откроются диалоговые окна для ввода URL и выбора папки, без консоли.
 """
-
 import os
 import sys
 from pathlib import Path
@@ -60,6 +59,11 @@ try:
     TKINTER_AVAILABLE = True
 except ImportError:
     TKINTER_AVAILABLE = False
+    # Определяем заглушки для случаев, когда tkinter не установлен
+    tk = None
+    filedialog = None
+    messagebox = None
+    simpledialog = None
 
 
 # ============================================================
@@ -85,7 +89,8 @@ class InputOutputHandler:
             self.root.withdraw()  # Скрываем главное окно
             self.root.attributes('-topmost', True)  # Диалоги поверх других окон
 
-    def _check_gui_mode(self):
+    @staticmethod
+    def _check_gui_mode():
         """Проверяет, запущено ли приложение в оконном режиме"""
         # Если sys.stdin не доступен или приложение скомпилировано с --windowed
         if hasattr(sys, 'frozen') and not sys.stdin:
@@ -104,7 +109,7 @@ class InputOutputHandler:
 
     def input_url(self):
         """Запрос URL видео"""
-        if self.is_gui_mode and TKINTER_AVAILABLE:
+        if self.is_gui_mode and TKINTER_AVAILABLE and simpledialog:
             return simpledialog.askstring(
                 "URL видео",
                 "Введите URL видео для скачивания:",
@@ -115,7 +120,7 @@ class InputOutputHandler:
 
     def input_folder(self):
         """Запрос папки для сохранения"""
-        if self.is_gui_mode and TKINTER_AVAILABLE:
+        if self.is_gui_mode and TKINTER_AVAILABLE and filedialog:
             folder = filedialog.askdirectory(
                 title="Выберите папку для сохранения видео",
                 parent=self.root,
@@ -128,28 +133,28 @@ class InputOutputHandler:
 
     def show_error(self, title, message):
         """Показ ошибки"""
-        if self.is_gui_mode and TKINTER_AVAILABLE:
+        if self.is_gui_mode and TKINTER_AVAILABLE and messagebox:
             messagebox.showerror(title, message, parent=self.root)
         else:
             print(f"❌ {title}: {message}")
 
     def show_info(self, title, message):
         """Показ информации"""
-        if self.is_gui_mode and TKINTER_AVAILABLE:
+        if self.is_gui_mode and TKINTER_AVAILABLE and messagebox:
             messagebox.showinfo(title, message, parent=self.root)
         else:
             print(f"ℹ️ {title}: {message}")
 
     def show_warning(self, title, message):
         """Показ предупреждения"""
-        if self.is_gui_mode and TKINTER_AVAILABLE:
+        if self.is_gui_mode and TKINTER_AVAILABLE and messagebox:
             messagebox.showwarning(title, message, parent=self.root)
         else:
             print(f"⚠️ {title}: {message}")
 
     def show_success(self, title, message):
         """Показ успешного завершения"""
-        if self.is_gui_mode and TKINTER_AVAILABLE:
+        if self.is_gui_mode and TKINTER_AVAILABLE and messagebox:
             messagebox.showinfo("✅ " + title, message, parent=self.root)
         else:
             print(f"✅ {title}: {message}")
@@ -335,8 +340,6 @@ def download_video(url: str, output_path: str, io: InputOutputHandler) -> bool:
     is_youtube = "youtube.com" in url.lower() or "youtu.be" in url.lower()
 
     # Список методов загрузки в порядке приоритета
-    methods = []
-
     if is_youtube:
         methods = [
             ("pytube", download_with_pytube),
