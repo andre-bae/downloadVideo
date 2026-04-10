@@ -1,62 +1,52 @@
 #!/usr/bin/env python3
-r"""
-Video Downloader - Скачивание видео с автоматическим fallback между pytube и yt-dlp
-Поддерживает YouTube и многие другие платформы.
+"""
+Video Downloader - Универсальный загрузчик видео с YouTube и других сайтов.
 
-Способ 1 — интерактивный режим:
-python C:\Users\NoutAndre\PycharmProjects\PythonProject\video_downloader.py
-Программа сама спросит URL и папку для сохранения.
+Программа автоматически скачивает видео в наилучшем качестве, объединяя
+видео- и аудио-потоки с помощью FFmpeg. Поддерживает fallback-механизмы
+при возникновении ошибок загрузки.
 
-Способ 2 — через аргументы командной строки:
-python video_downloader.py "https://www.youtube.com/watch?v=пример" "./downloads"
+Возможности:
+- Автоматическое объединение видео и аудио в один файл
+- Автоматическая установка FFmpeg (Windows/macOS/Linux)
+- Графический интерфейс (GUI) и консольный режим
+- Поддержка YouTube, Vimeo, TikTok, Twitter, Facebook и 1000+ сайтов
+- Автоматическое переключение между методами загрузки при ошибках
 
-Программа последовательно пробует разные методы загрузки :
-Метод	          Для каких сайтов	Когда используется
-pytube	            Только YouTube	Первая попытка для YouTube (быстрый и лёгкий)
-yt-dlp	            1000+ сайтов	Если pytube не сработал или URL не YouTube
-yt-dlp с Invidious	YouTube	        Третий уровень — обходит блокировки через зеркала
+Запуск:
+1. Графический режим (без аргументов):
+   python video_downloader.py
 
-Расширенные возможности
-Invidious fallback — если YouTube блокирует запрос ("Sign in to confirm you're not a bot"), программа автоматически переключается на зеркала Invidious
-Мультиплатформенность — yt-dlp поддерживает YouTube, Vimeo, TikTok, Twitter, Facebook, Twitch и сотни других сайтов
-Оптимизация качества — автоматически выбирается лучшее доступное качество с сохранением звука
+2. Консольный режим (с аргументами):
+   python video_downloader.py "URL" "путь_для_сохранения"
 
-Работает как в консольном, так и в оконном режиме (--windowed)
+Сборка в .exe:
+   pyinstaller --onefile --windowed --name="VideoDownloader" ^
+       --hidden-import="yt_dlp" --hidden-import="pytube" video_downloader.py
 
-Вариант 1: Консольное приложение (рекомендуется)
-pyinstaller --onefile video_downloader.py
-При запуске video_downloader.exe будет открываться консоль, но input() будет работать.
-
-Вариант 2: Оконное приложение (без консоли)
-pyinstaller --onefile --windowed --name="VideoDownloader" video_downloader.py
-
-Полная команда сборки (с иконкой и дополнительными опциями)
-bash
-pyinstaller --onefile --windowed --name="VideoDownloader" `
-    --hidden-import="yt_dlp" `
-    --hidden-import="pytube" `
-    --hidden-import="tkinter" `
-    --hidden-import="threading" `
-    video_downloader.py
-
-# Консольный режим
-video_downloader.exe "https://youtu.be/example" "./downloads"
-
-# GUI-режим (просто запустите без аргументов)
-video_downloader.exe
-Во втором случае откроются диалоговые окна для ввода URL и выбора папки, без консоли.
+Требования:
+- Python 3.8+
+- Библиотеки: pip install pytube yt-dlp
+- FFmpeg (устанавливается автоматически при отсутствии)
 """
 
 import os
 import sys
+import subprocess
+import platform
 import threading
+import shutil
+import urllib.request
+import zipfile
+import tarfile
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
 
 # Пытаемся импортировать tkinter для GUI-диалогов
 try:
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox, scrolledtext
+
     TKINTER_AVAILABLE = True
 except ImportError:
     TKINTER_AVAILABLE = False
@@ -69,7 +59,180 @@ except ImportError:
 
 
 # ============================================================
-# 1. Консольный режим
+# 1. Управление FFmpeg
+# ============================================================
+
+def check_ffmpeg() -> bool:
+    """
+    Проверяет наличие FFmpeg в системе.
+
+    Returns:
+        True если FFmpeg найден, False если нет
+    """
+    try:
+        # Проверяем, доступна ли команда ffmpeg
+        result = subprocess.run(
+            ['ffmpeg', '-version'],
+            capture_output=True,
+            text=True,
+            timeout=5
+        )
+        return result.returncode == 0
+    except (subprocess.SubprocessError, FileNotFoundError):
+        return False
+
+
+def get_ffmpeg_download_url() -> Tuple[str, str]:
+    """
+    Возвращает URL для скачивания FFmpeg в зависимости от ОС.
+
+    Returns:
+        Кортеж (url, имя_файла)
+    """
+    system = platform.system().lower()
+
+    if system == 'windows':
+        return (
+            'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
+            'ffmpeg.zip'
+        )
+    elif system == 'darwin':
+        return (
+            'https://evermeet.cx/ffmpeg/ffmpeg-6.1.1.zip',
+            'ffmpeg.zip'
+        )
+    else:
+        return (
+            'https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz',
+            'ffmpeg.tar.xz'
+        )
+
+
+def download_ffmpeg(io: Any) -> bool:
+    """
+    Скачивает и устанавливает FFmpeg автоматически.
+
+    Args:
+        io: Объект для вывода сообщений
+
+    Returns:
+        True если установка успешна, False если нет
+    """
+    system = platform.system().lower()
+    temp_dir = None
+
+    try:
+        # Создаем временную папку
+        temp_dir = Path.home() / '.video_downloader_temp'
+        temp_dir.mkdir(exist_ok=True)
+
+        # Получаем URL для скачивания
+        url, filename = get_ffmpeg_download_url()
+        zip_path = temp_dir / filename
+
+        # Скачиваем FFmpeg
+        io.print_message("⬇️ Скачивание FFmpeg...")
+        urllib.request.urlretrieve(url, zip_path)
+
+        # Создаем папку для FFmpeg
+        ffmpeg_dir = Path.home() / '.video_downloader_ffmpeg'
+        ffmpeg_dir.mkdir(exist_ok=True)
+
+        # Распаковываем
+        io.print_message("📦 Распаковка FFmpeg...")
+
+        if filename.endswith('.zip'):
+            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+                zip_ref.extractall(ffmpeg_dir)
+        else:
+            with tarfile.open(zip_path, 'r:xz') as tar_ref:
+                tar_ref.extractall(ffmpeg_dir)
+
+        # Находим исполняемый файл ffmpeg
+        ffmpeg_exe = None
+        for root, _, files in os.walk(ffmpeg_dir):
+            for file in files:
+                if file == 'ffmpeg.exe' or (file == 'ffmpeg' and system != 'windows'):
+                    ffmpeg_exe = Path(root) / file
+                    break
+            if ffmpeg_exe:
+                break
+
+        if ffmpeg_exe and ffmpeg_exe.exists():
+            # Делаем исполняемым (для Linux/macOS)
+            if system != 'windows':
+                ffmpeg_exe.chmod(0o755)
+
+            # Добавляем в PATH для текущей сессии
+            os.environ['PATH'] = str(ffmpeg_exe.parent) + os.pathsep + os.environ['PATH']
+
+            # Для Windows копируем в папку с программой
+            if system == 'windows':
+                program_dir = Path(sys.executable).parent if hasattr(sys, 'frozen') else Path.cwd()
+                shutil.copy(ffmpeg_exe, program_dir / 'ffmpeg.exe')
+                io.print_message(f"✅ FFmpeg скопирован в: {program_dir}")
+
+            io.print_message("✅ FFmpeg успешно установлен!")
+            return True
+        else:
+            io.print_message("❌ Не удалось найти исполняемый файл FFmpeg")
+            return False
+
+    except Exception as e:
+        io.print_message(f"❌ Ошибка при установке FFmpeg: {str(e)}")
+        return False
+    finally:
+        # Очищаем временную папку
+        if temp_dir and temp_dir.exists():
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def ensure_ffmpeg(io: Any) -> bool:
+    """
+    Проверяет наличие FFmpeg и устанавливает при необходимости.
+
+    Args:
+        io: Объект для вывода сообщений
+
+    Returns:
+        True если FFmpeg доступен, False если нет
+    """
+    if check_ffmpeg():
+        io.print_message("✅ FFmpeg найден в системе")
+        return True
+
+    io.print_message("⚠️ FFmpeg не найден! Он необходим для объединения видео и аудио.")
+    io.print_message("   Программа попытается установить FFmpeg автоматически.")
+
+    # Запрашиваем разрешение на установку
+    if hasattr(io, 'is_gui_mode') and io.is_gui_mode:
+        response = messagebox.askyesno(
+            "Установка FFmpeg",
+            "FFmpeg не найден в системе.\n\n"
+            "Он необходим для объединения видео и аудио в один файл.\n\n"
+            "Установить FFmpeg автоматически?"
+        )
+        if not response:
+            io.print_message("⚠️ Установка FFmpeg отменена. Видео будут без звука.")
+            return False
+    else:
+        response = input("Установить FFmpeg автоматически? (y/n): ").strip().lower()
+        if response != 'y':
+            io.print_message("⚠️ Установка FFmpeg отменена. Видео будут без звука.")
+            return False
+
+    # Пытаемся установить
+    if download_ffmpeg(io):
+        return check_ffmpeg()
+    else:
+        io.print_message("⚠️ Не удалось установить FFmpeg автоматически.")
+        io.print_message("   Видео будут скачиваться без звука.")
+        io.print_message("   Установите FFmpeg вручную: https://ffmpeg.org/download.html")
+        return False
+
+
+# ============================================================
+# 2. Консольный режим
 # ============================================================
 
 class ConsoleOutputHandler:
@@ -79,9 +242,9 @@ class ConsoleOutputHandler:
         self.is_gui_mode = False
 
     @staticmethod
-    def print(*args: Any, **kwargs: Any) -> None:
-        """Вывод в консоль."""
-        print(*args, **kwargs)
+    def print_message(message: str) -> None:
+        """Вывод сообщения в консоль."""
+        print(message)
 
     @staticmethod
     def input_url() -> str:
@@ -124,6 +287,9 @@ def console_main() -> None:
     """Консольный режим работы."""
     io = ConsoleOutputHandler()
 
+    # Проверяем наличие FFmpeg
+    ensure_ffmpeg(io)
+
     try:
         # Если передан URL как аргумент командной строки
         if len(sys.argv) > 1:
@@ -131,20 +297,21 @@ def console_main() -> None:
             output_path = sys.argv[2] if len(sys.argv) > 2 else "."
         else:
             # Интерактивный режим
-            io.print("=" * 60)
-            io.print("🎥 VIDEO DOWNLOADER - Универсальный загрузчик видео")
-            io.print("=" * 60)
-            io.print(
+            io.print_message("=" * 60)
+            io.print_message("🎥 VIDEO DOWNLOADER - Универсальный загрузчик видео")
+            io.print_message("=" * 60)
+            info_text = (
                 "Поддерживает: YouTube, Vimeo, TikTok, Twitter, "
                 "Facebook и 1000+ сайтов"
             )
-            io.print("-" * 60)
+            io.print_message(info_text)
+            io.print_message("-" * 60)
 
             # Запрашиваем URL
             url = io.input_url()
 
             if not url:
-                io.print("❌ URL не может быть пустым")
+                io.print_message("❌ URL не может быть пустым")
                 return
 
             # Запрашиваем папку
@@ -155,7 +322,7 @@ def console_main() -> None:
 
         # Показываем результат
         if success:
-            io.print("\n✅ СТАТУС: ЗАГРУЗКА ЗАВЕРШЕНА УСПЕШНО")
+            io.print_message("\n✅ СТАТУС: ЗАГРУЗКА ЗАВЕРШЕНА УСПЕШНО")
         else:
             error_msg = (
                 "Не удалось загрузить видео.\n\n"
@@ -166,29 +333,30 @@ def console_main() -> None:
                 "Убедитесь, что установлены библиотеки:\n"
                 "pip install pytube yt-dlp"
             )
-            io.print("\n❌ СТАТУС: ЗАГРУЗКА НЕ УДАЛАСЬ")
-            io.print(error_msg)
+            io.print_message("\n❌ СТАТУС: ЗАГРУЗКА НЕ УДАЛАСЬ")
+            io.print_message(error_msg)
 
     except Exception as e:
-        io.print(f"❌ Неожиданная ошибка: {str(e)}")
+        io.print_message(f"❌ Неожиданная ошибка: {str(e)}")
     finally:
         io.destroy()
 
 
 # ============================================================
-# 2. GUI приложение
+# 3. GUI приложение
 # ============================================================
 
 class VideoDownloaderGUI:
     """Графический интерфейс для скачивания видео."""
 
     def __init__(self) -> None:
+        """Инициализация GUI приложения."""
         if not TKINTER_AVAILABLE:
             raise RuntimeError("tkinter не установлен")
 
         self.root = tk.Tk()
         self.root.title("Video Downloader - Универсальный загрузчик видео")
-        self.root.geometry("700x600")
+        self.root.geometry("700x650")
         self.root.resizable(True, True)
 
         # Переменные для хранения состояния
@@ -202,6 +370,9 @@ class VideoDownloaderGUI:
 
         # Центрируем окно
         self._center_window()
+
+        # Проверяем FFmpeg после запуска интерфейса
+        self.root.after(100, self._check_ffmpeg_gui)
 
     def _center_window(self) -> None:
         """Центрирует окно на экране."""
@@ -350,6 +521,11 @@ class VideoDownloaderGUI:
         )
         self.clear_btn.grid(row=0, column=1, padx=(5, 0))
 
+    def _check_ffmpeg_gui(self) -> None:
+        """Проверяет наличие FFmpeg в GUI режиме."""
+        temp_io = GUIOutputHandler(self)
+        ensure_ffmpeg(temp_io)
+
     def _paste_from_clipboard(self) -> None:
         """Вставляет URL из буфера обмена."""
         try:
@@ -357,9 +533,7 @@ class VideoDownloaderGUI:
             if clipboard_text:
                 url_text = clipboard_text.strip()
                 self.url.set(url_text)
-                self._add_log_message(
-                    f"📋 URL вставлен: {url_text[:50]}..."
-                )
+                self._add_log_message(f"📋 URL вставлен: {url_text[:50]}...")
         except Exception:
             self._add_log_message("❌ Не удалось получить данные из буфера")
 
@@ -469,10 +643,10 @@ class GUIOutputHandler:
 
     def __init__(self, gui: VideoDownloaderGUI) -> None:
         self._gui = gui
+        self.is_gui_mode = True
 
-    def print(self, *args: Any, **kwargs: Any) -> None:
-        """Вывод в лог."""
-        message = ' '.join(str(arg) for arg in args)
+    def print_message(self, message: str) -> None:
+        """Вывод сообщения в лог."""
         self._gui._add_log_message(message)
 
     @staticmethod
@@ -508,7 +682,7 @@ class GUIOutputHandler:
 
 
 # ============================================================
-# 3. Функции загрузки
+# 4. Функции загрузки видео
 # ============================================================
 
 def download_with_pytube(url: str, output_path: str, io: Any) -> bool:
@@ -526,34 +700,35 @@ def download_with_pytube(url: str, output_path: str, io: Any) -> bool:
     try:
         from pytube import YouTube
 
-        io.print("🔄 Попытка загрузки через pytube...")
+        io.print_message("🔄 Попытка загрузки через pytube...")
         yt = YouTube(url)
 
-        io.print(f"📺 Название: {yt.title}")
-        io.print(f"⏱️ Длительность: {yt.length} секунд")
+        io.print_message(f"📺 Название: {yt.title}")
+        io.print_message(f"⏱️ Длительность: {yt.length} секунд")
 
         stream = yt.streams.get_highest_resolution()
 
         if stream is None:
-            io.print("⚠️ Не найден подходящий поток")
+            io.print_message("⚠️ Не найден подходящий поток")
             return False
 
-        io.print(f"⬇️ Скачивание: {stream.resolution}...")
-        file_path = stream.download(output_path=output_path)
-        io.print(f"✅ Сохранено: {file_path}")
+        resolution = stream.resolution if stream.resolution else "Unknown"
+        io.print_message(f"⬇️ Скачивание: {resolution}...")
+        stream.download(output_path=output_path)
+        io.print_message("✅ Загрузка завершена!")
         return True
 
     except ImportError:
-        io.print("⚠️ Библиотека pytube не установлена")
+        io.print_message("⚠️ Библиотека pytube не установлена")
         return False
     except Exception as e:
-        io.print(f"❌ Ошибка pytube: {str(e)[:100]}")
+        io.print_message(f"❌ Ошибка pytube: {str(e)[:100]}")
         return False
 
 
 def download_with_ytdlp(url: str, output_path: str, io: Any) -> bool:
     """
-    Попытка скачать видео через yt-dlp.
+    Попытка скачать видео через yt-dlp с автоматическим объединением.
 
     Args:
         url: URL видео
@@ -566,49 +741,59 @@ def download_with_ytdlp(url: str, output_path: str, io: Any) -> bool:
     try:
         import yt_dlp
 
-        io.print("🔄 Попытка загрузки через yt-dlp...")
+        io.print_message("🔄 Попытка загрузки через yt-dlp...")
 
         ydl_opts = {
             'outtmpl': os.path.join(output_path, '%(title)s.%(ext)s'),
-            'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
+            'format': 'bestvideo+bestaudio/best',
+            'merge_output_format': 'mp4',
             'quiet': True,
             'no_warnings': True,
             'ignoreerrors': True,
             'noplaylist': True,
             'extract_flat': False,
+            'postprocessors': [{
+                'key': 'FFmpegVideoConvertor',
+                'preferedformat': 'mp4',
+            }],
         }
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
 
             if info is None:
-                io.print("❌ Не удалось получить информацию")
+                io.print_message("❌ Не удалось получить информацию о видео")
                 return False
 
             title = info.get('title', 'Unknown')
             duration = info.get('duration', 0)
             uploader = info.get('uploader', 'Unknown')
 
-            io.print(f"📺 Название: {title}")
-            io.print(f"👤 Автор: {uploader}")
-            io.print(f"⏱️ Длительность: {duration} секунд")
+            io.print_message(f"📺 Название: {title}")
+            io.print_message(f"👤 Автор: {uploader}")
+            io.print_message(f"⏱️ Длительность: {duration} секунд")
 
-            io.print("⬇️ Скачивание...")
+            io.print_message("⬇️ Скачивание и объединение...")
             ydl.download([url])
-            io.print("✅ Загрузка завершена!")
+            io.print_message("✅ Загрузка завершена! Видео с аудио объединены.")
             return True
 
     except ImportError:
-        io.print("⚠️ Библиотека yt-dlp не установлена")
+        io.print_message("⚠️ Библиотека yt-dlp не установлена")
         return False
     except Exception as e:
-        io.print(f"❌ Ошибка yt-dlp: {str(e)[:100]}")
+        error_msg = str(e)
+        if "ffmpeg" in error_msg.lower():
+            io.print_message("❌ Ошибка: FFmpeg не найден! Видео будет без звука.")
+            io.print_message("   Установите FFmpeg: https://ffmpeg.org/download.html")
+        else:
+            io.print_message(f"❌ Ошибка yt-dlp: {error_msg[:100]}")
         return False
 
 
 def download_with_ytdlp_fallback(url: str, output_path: str, io: Any) -> bool:
     """
-    Расширенная попытка загрузки через yt-dlp с обходом блокировок.
+    Расширенная попытка загрузки с обходом блокировок и объединением.
 
     Args:
         url: URL видео
@@ -621,15 +806,20 @@ def download_with_ytdlp_fallback(url: str, output_path: str, io: Any) -> bool:
     try:
         import yt_dlp
 
-        io.print("🔄 Попытка загрузки с обходом блокировок...")
+        io.print_message("🔄 Попытка загрузки с обходом блокировок...")
 
         ydl_opts = {
             'outtmpl': os.path.join(output_path, '%(title)s.%(ext)s'),
-            'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
+            'format': 'bestvideo+bestaudio/best',
+            'merge_output_format': 'mp4',
             'quiet': True,
             'no_warnings': True,
             'ignoreerrors': True,
             'noplaylist': True,
+            'postprocessors': [{
+                'key': 'FFmpegVideoConvertor',
+                'preferedformat': 'mp4',
+            }],
             'extractor_args': {
                 'youtube': {
                     'player_client': ['android', 'web'],
@@ -649,22 +839,26 @@ def download_with_ytdlp_fallback(url: str, output_path: str, io: Any) -> bool:
             info = ydl.extract_info(url, download=False)
 
             if info is None:
-                io.print("❌ Не удалось получить информацию")
+                io.print_message("❌ Не удалось получить информацию о видео")
                 return False
 
             title = info.get('title', 'Unknown')
-            io.print(f"📺 Название: {title}")
+            io.print_message(f"📺 Название: {title}")
 
-            io.print("⬇️ Скачивание...")
+            io.print_message("⬇️ Скачивание и объединение...")
             ydl.download([url])
-            io.print("✅ Загрузка завершена!")
+            io.print_message("✅ Загрузка завершена! Видео с аудио объединены.")
             return True
 
     except ImportError:
-        io.print("⚠️ Библиотека yt-dlp не установлена")
+        io.print_message("⚠️ Библиотека yt-dlp не установлена")
         return False
     except Exception as e:
-        io.print(f"❌ Ошибка: {str(e)[:100]}")
+        error_msg = str(e)
+        if "ffmpeg" in error_msg.lower():
+            io.print_message("❌ Ошибка: FFmpeg не найден! Видео будет без звука.")
+        else:
+            io.print_message(f"❌ Ошибка: {error_msg[:100]}")
         return False
 
 
@@ -680,15 +874,18 @@ def download_video(url: str, output_path: str, io: Any) -> bool:
     Returns:
         True при успешной загрузке, False при ошибке
     """
+    # Создаём папку назначения, если её нет
     Path(output_path).mkdir(parents=True, exist_ok=True)
 
-    io.print("\n" + "=" * 60)
-    io.print(f"🎬 НАЧАЛО ЗАГРУЗКИ: {url}")
-    io.print(f"📁 Папка назначения: {output_path}")
-    io.print("=" * 60)
+    io.print_message("\n" + "=" * 60)
+    io.print_message(f"🎬 НАЧАЛО ЗАГРУЗКИ: {url}")
+    io.print_message(f"📁 Папка назначения: {output_path}")
+    io.print_message("=" * 60)
 
+    # Проверяем, является ли URL YouTube
     is_youtube = "youtube.com" in url.lower() or "youtu.be" in url.lower()
 
+    # Список методов загрузки в порядке приоритета
     if is_youtube:
         methods = [
             ("pytube", download_with_pytube),
@@ -701,31 +898,35 @@ def download_video(url: str, output_path: str, io: Any) -> bool:
             ("yt-dlp (обход блокировок)", download_with_ytdlp_fallback),
         ]
 
+    # Последовательно пробуем каждый метод загрузки
     for method_name, method_func in methods:
-        io.print(f"\n--- Метод {method_name} ---")
+        io.print_message(f"\n--- Метод {method_name} ---")
 
         if method_func(url, output_path, io):
-            io.print(f"\n🎉 УСПЕХ! Загружено с помощью {method_name}")
+            io.print_message(f"\n🎉 УСПЕХ! Загружено с помощью {method_name}")
             return True
 
-        io.print(f"⚠️ Метод {method_name} не сработал, пробуем следующий...")
+        io.print_message(f"⚠️ Метод {method_name} не сработал, пробуем следующий...")
 
-    io.print("\n" + "=" * 60)
-    io.print("❌ ВСЕ МЕТОДЫ ЗАГРУЗКИ НЕ УДАЛИСЬ")
-    io.print("=" * 60)
+    # Если все методы не сработали
+    io.print_message("\n" + "=" * 60)
+    io.print_message("❌ ВСЕ МЕТОДЫ ЗАГРУЗКИ НЕ УДАЛИСЬ")
+    io.print_message("=" * 60)
 
     return False
 
 
 # ============================================================
-# 4. Главная функция
+# 5. Главная функция
 # ============================================================
 
 def main() -> None:
-    """Запуск приложения."""
+    """Запуск приложения в зависимости от режима."""
+    # Если передан аргумент командной строки, используем консольный режим
     if len(sys.argv) > 1:
         console_main()
     else:
+        # GUI режим
         if not TKINTER_AVAILABLE:
             print("❌ Ошибка: tkinter не установлен. "
                   "Установите python-tk или используйте консольный режим.")
