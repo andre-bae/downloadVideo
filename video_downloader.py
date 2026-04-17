@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+# !/usr/bin/env python3
 """
 Video Downloader - Универсальный загрузчик видео с YouTube и других сайтов.
 
@@ -24,35 +24,23 @@ Video Downloader - Универсальный загрузчик видео с Y
 2. Консольный режим (с аргументами):
    python video_downloader.py "URL" "путь_для_сохранения"
 
-СБОРКА С ПОМОЩЬЮ PYINSTALLER:
+СБОРКА С ПОМОЩЬЮ PYINSTALLER (с иконкой):
 
-Для Windows (с консолью):
-   pyinstaller --onefile --name="VideoDownloader" ^
-       --hidden-import="yt_dlp" --hidden-import="pytube" ^
-       --hidden-import="shutil" --hidden-import="subprocess" ^
-       --collect-all="yt_dlp" ^
-       video_downloader.py
+1. Поместите файл icon.ico в папку со скриптом
 
-Для Windows (без консоли, оконный режим):
-   pyinstaller --onefile --windowed --name="VideoDownloader" ^
-       --hidden-import="yt_dlp" --hidden-import="pytube" ^
-       --hidden-import="shutil" --hidden-import="subprocess" ^
-       --collect-all="yt_dlp" ^
-       video_downloader.py
-
-Для Windows (с иконкой):
+2. Для Windows (с иконкой и без консоли):
    pyinstaller --onefile --windowed --name="VideoDownloader" ^
        --icon="icon.ico" ^
+       --add-data="icon.ico;." ^
        --hidden-import="yt_dlp" --hidden-import="pytube" ^
        --hidden-import="shutil" --hidden-import="subprocess" ^
        --collect-all="yt_dlp" ^
        video_downloader.py
 
-Для macOS/Linux:
-   pyinstaller --onefile --name="VideoDownloader" \
-       --hidden-import="yt_dlp" --hidden-import="pytube" \
-       --hidden-import="shutil" --hidden-import="subprocess" \
-       --collect-all="yt_dlp" \
+3. Для отладки (с консолью):
+   pyinstaller --onefile --name="VideoDownloader" ^
+       --icon="icon.ico" ^
+       --hidden-import="yt_dlp" --hidden-import="pytube" ^
        video_downloader.py
 
 Требования:
@@ -74,14 +62,16 @@ import warnings
 from pathlib import Path
 from typing import Any, Optional, Tuple, Dict, List
 
-# Подавляем предупреждения requests (опционально)
+# Подавляем предупреждения (опционально)
 try:
     from requests.packages.urllib3.exceptions import InsecureRequestWarning
-
+    import warnings
     warnings.filterwarnings('ignore', category=InsecureRequestWarning)
+    warnings.filterwarnings('ignore', category=UserWarning, module='requests')
 except ImportError:
-    pass
-warnings.filterwarnings('ignore', category=UserWarning, module='requests')
+    # Если requests не установлен, определяем заглушку
+    class InsecureRequestWarning:
+        pass
 
 # Пытаемся импортировать tkinter для GUI-диалогов
 try:
@@ -109,12 +99,10 @@ def check_ffmpeg() -> bool:
     Returns:
         True если FFmpeg найден, False если нет
     """
-    # Способ 1: Используем shutil.which() - работает в любом окружении
     ffmpeg_path = shutil.which('ffmpeg')
     if ffmpeg_path:
         return True
 
-    # Способ 2: Прямой вызов с явной передачей окружения
     try:
         result = subprocess.run(
             ['ffmpeg', '-version'],
@@ -128,7 +116,6 @@ def check_ffmpeg() -> bool:
     except (subprocess.SubprocessError, FileNotFoundError, OSError):
         pass
 
-    # Способ 3: Поиск в стандартных путях (Windows)
     if sys.platform == 'win32':
         search_paths = [
             Path.home() / 'ffmpeg' / 'bin' / 'ffmpeg.exe',
@@ -148,12 +135,7 @@ def check_ffmpeg() -> bool:
 
 
 def get_ffmpeg_path() -> str:
-    """
-    Возвращает путь к исполняемому файлу FFmpeg.
-
-    Returns:
-        Путь к ffmpeg или пустую строку, если не найден
-    """
+    """Возвращает путь к исполняемому файлу FFmpeg."""
     ffmpeg_path = shutil.which('ffmpeg')
     if ffmpeg_path:
         return ffmpeg_path
@@ -172,12 +154,7 @@ def get_ffmpeg_path() -> str:
 
 
 def get_ffmpeg_download_url() -> Tuple[str, str]:
-    """
-    Возвращает URL для скачивания FFmpeg в зависимости от ОС.
-
-    Returns:
-        Кортеж (url, имя_файла)
-    """
+    """Возвращает URL для скачивания FFmpeg в зависимости от ОС."""
     system = platform.system().lower()
 
     if system == 'windows':
@@ -198,15 +175,7 @@ def get_ffmpeg_download_url() -> Tuple[str, str]:
 
 
 def download_ffmpeg(io: Any) -> bool:
-    """
-    Скачивает и устанавливает FFmpeg автоматически.
-
-    Args:
-        io: Объект для вывода сообщений
-
-    Returns:
-        True если установка успешна, False если нет
-    """
+    """Скачивает и устанавливает FFmpeg автоматически."""
     system = platform.system().lower()
     temp_dir = None
 
@@ -265,15 +234,7 @@ def download_ffmpeg(io: Any) -> bool:
 
 
 def ensure_ffmpeg(io: Any) -> bool:
-    """
-    Проверяет наличие FFmpeg и устанавливает при необходимости.
-
-    Args:
-        io: Объект для вывода сообщений
-
-    Returns:
-        True если FFmpeg доступен, False если нет
-    """
+    """Проверяет наличие FFmpeg и устанавливает при необходимости."""
     if check_ffmpeg():
         ffmpeg_path = get_ffmpeg_path()
         if ffmpeg_path:
@@ -312,11 +273,9 @@ class ConsoleOutputHandler:
         self.confirm_callback = None
 
     def print_message(self, message: str) -> None:
-        """Вывод сообщения в консоль."""
         print(message)
 
     def print_status(self, current: int, total: int) -> None:
-        """Вывод статуса (номер части)."""
         if total > 0:
             msg = f"\r📊 Часть {current} из {total}"
         else:
@@ -324,16 +283,13 @@ class ConsoleOutputHandler:
         print(msg, end='', flush=True)
 
     def input_url(self) -> str:
-        """Запрос URL в консоли."""
         return input("📎 Введите URL видео: ").strip()
 
     def input_folder(self) -> str:
-        """Запрос папки в консоли."""
         folder = input("📁 Введите папку для сохранения (Enter для текущей): ").strip()
         return folder if folder else "."
 
     def ask_continue(self, video_title: str, parts: int) -> bool:
-        """Запрашивает подтверждение на загрузку видео."""
         print(f"\n📺 Видео: {video_title}")
         if parts > 0:
             print(f"📊 Количество частей: {parts}")
@@ -418,7 +374,6 @@ class VideoDownloaderGUI:
         # Установка иконки для окна программы
         self._set_window_icon()
 
-        # ИЗМЕНЕНО: размер окна 480x480 (было 700x700)
         self.root.geometry("480x480")
         self.root.resizable(True, True)
 
@@ -439,6 +394,50 @@ class VideoDownloaderGUI:
         self._center_window()
         self.root.after(100, self._check_ffmpeg_gui)
         self.root.protocol("WM_DELETE_WINDOW", self._on_closing)
+
+    def _set_window_icon(self) -> None:
+        """
+        Устанавливает иконку для окна программы.
+        Ищет иконку в разных форматах и расположениях.
+        """
+        # Список возможных имен файлов иконок
+        icon_names = ['icon.ico', 'icon.png', 'app.ico', 'app.png', 'video.ico', 'video.png']
+
+        # Пути для поиска иконки
+        search_paths = [
+            Path.cwd(),  # Текущая директория
+            Path(__file__).parent,  # Директория скрипта
+        ]
+
+        # Добавляем путь для собранного exe
+        if hasattr(sys, '_MEIPASS'):
+            search_paths.append(Path(sys._MEIPASS))
+
+        for search_path in search_paths:
+            if search_path is None:
+                continue
+            for icon_name in icon_names:
+                icon_path = search_path / icon_name
+                if icon_path.exists():
+                    try:
+                        # Для Windows (.ico)
+                        if icon_name.endswith('.ico'):
+                            self.root.iconbitmap(str(icon_path))
+                            print(f"✅ Иконка загружена: {icon_path}")
+                            return
+                        # Для Linux/macOS (.png)
+                        else:
+                            icon_image = tk.PhotoImage(file=str(icon_path))
+                            self.root.iconphoto(True, icon_image)
+                            # Сохраняем ссылку, чтобы изображение не удалилось сборщиком мусора
+                            self.icon_image = icon_image
+                            print(f"✅ Иконка загружена: {icon_path}")
+                            return
+                    except Exception as e:
+                        print(f"⚠️ Не удалось загрузить иконку {icon_path}: {e}")
+
+        # Если иконка не найдена, просто продолжаем без нее
+        print("ℹ️ Иконка не найдена, используется стандартная")
 
     def _center_window(self) -> None:
         self.root.update_idletasks()
@@ -488,14 +487,14 @@ class VideoDownloaderGUI:
                                         foreground='blue')
         self.progress_label.grid(row=0, column=0, sticky=(tk.W, tk.E))
 
-        # Лог событий (ИЗМЕНЕНО: высота 8 вместо 12)
+        # Лог событий
         log_frame = ttk.LabelFrame(main_frame, text="Лог загрузки", padding="8")
         log_frame.grid(row=5, column=0, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(0, 8))
         log_frame.columnconfigure(0, weight=1)
         log_frame.rowconfigure(0, weight=1)
         self.log_text = scrolledtext.ScrolledText(
             log_frame,
-            height=8,  # ИЗМЕНЕНО: было 12, стало 8
+            height=8,
             font=('Consolas', 8),
             wrap=tk.WORD
         )
@@ -812,10 +811,7 @@ class ProgressHook:
 
 
 def download_single_video(url: str, output_path: str, io: Any) -> bool:
-    """
-    Скачивает одно видео (без запроса подтверждения).
-    Используется после того, как пользователь нажал "Продолжить".
-    """
+    """Скачивает одно видео (без запроса подтверждения)."""
     try:
         import yt_dlp
         progress_hook = ProgressHook(io)
@@ -844,9 +840,7 @@ def download_single_video(url: str, output_path: str, io: Any) -> bool:
 
 
 def download_video(url: str, output_path: str, io: Any) -> bool:
-    """
-    Основная функция для консольного режима (с подтверждением).
-    """
+    """Основная функция для консольного режима (с подтверждением)."""
     try:
         import yt_dlp
         ydl_opts = {'quiet': True, 'no_warnings': True, 'ignoreerrors': True, 'extract_flat': False}
