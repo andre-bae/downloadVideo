@@ -414,6 +414,10 @@ class VideoDownloaderGUI:
 
         self.root = tk.Tk()
         self.root.title("Video Downloader - Универсальный загрузчик видео")
+
+        # Установка иконки для окна программы
+        self._set_window_icon()
+
         # ИЗМЕНЕНО: размер окна 480x480 (было 700x700)
         self.root.geometry("480x480")
         self.root.resizable(True, True)
